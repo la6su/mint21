@@ -1,197 +1,36 @@
-/* ================================
-   BOOTSTRAP
-================================ */
-if (window.__kitchenAppLoaded) {
-  console.warn("Kitchen already initialized");
-} else {
-  try {
-    initKitchen();
-    window.__kitchenAppLoaded = true;
-  } catch (e) {
-    console.error("Kitchen init failed", e);
-  }
-}
+(function () {
+  "use strict";
 
-/* ================================
-   INIT
-================================ */
-function initKitchen() {
+  /* ========================================
+     NAMESPACE
+  ======================================== */
+  window.Mint = window.Mint || {};
+  const Kitchen = {};
+  window.Mint.Kitchen = Kitchen;
 
-  const columns = {
-    new: document.getElementById("col-new"),
-    cooking: document.getElementById("col-cooking"),
-    done: document.getElementById("col-done"),
+  /* ========================================
+     CONFIG
+  ======================================== */
+  const CONFIG = {
+    POLL_INTERVAL: 3000,
+    WARNING_TIME: 120,
+    DANGER_TIME: 300
   };
 
-  if (!columns.new || !columns.cooking || !columns.done) {
-    console.error("Kitchen columns not found");
-    return;
-  }
-
-  const POLL_INTERVAL = 3000;
-
-  /* ================================
-     STATE
-  ================================= */
-  const knownOrders = new Map(); // id → { el, status }
-  let isFirstLoad = true;
-  let isFetching = false;
-
-  /* ================================
-     AUDIO
-  ================================= */
-  const audio = new Audio("/wp-content/uploads/beep_short.ogg");
-
-  /* ================================
-     HELPERS
-  ================================= */
-  const formatTime = (dateString) => {
-    const d = new Date(dateString);
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  };
-
-  const formatTimer = (sec) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m}:${s.toString().padStart(2, "0")}`;
-  };
-
-  const getNextStatus = (status) => {
-    if (status === "new") return "cooking";
-    if (status === "cooking") return "done";
-    return "done";
-  };
-
-  /* ================================
-     RENDER
-  ================================= */
-  function renderOrder(order, isNew = false) {
-
-    const el = document.createElement("div");
-  
-    el.className = `
-      order-card 
-      uk-card 
-      uk-card-default 
-      uk-card-small 
-      uk-border-rounded 
-      uk-padding-small
-    `;
-  
-    el.dataset.id = order.id;
-  
-    if (isNew) {
-      el.classList.add("new-order");
-      setTimeout(() => el.classList.remove("new-order"), 3000);
-    }
-  
-    const itemsHTML = (order.cart || []).map(item => `
-      <div class="order-item uk-grid-small uk-flex-middle" uk-grid>
-    
-        <!-- IMAGE -->
-        <div class="uk-width-auto">
-          <img src="${item.img}" class="order-img">
-        </div>
-    
-        <!-- TITLE -->
-        <div class="uk-width-expand">
-          <div class="uk-text-small uk-text-truncate">
-            ${item.title}
-          </div>
-        </div>
-    
-        <!-- QTY -->
-        <div class="uk-width-auto">
-          <span class="uk-badge">×${item.qty}</span>
-        </div>
-    
-      </div>
-    `).join("");
-  
-    el.innerHTML = `
-      <div class="order-header uk-flex uk-flex-between uk-margin-small-bottom">
-  
-        <div class="order-table uk-text-bold">
-          #${order.table || "?"}
-        </div>
-  
-        <div class="uk-text-right">
-          <div class="order-time uk-text-meta">
-            ${formatTime(order.time)}
-          </div>
-          <div class="order-timer uk-text-bold" data-time="${order.time}">
-            0:00
-          </div>
-        </div>
-  
-      </div>
-  
-      <div class="order-items uk-margin-small-top">
-        ${itemsHTML}
-      </div>
-    `;
-  
-    /* CLICK */
-    el.addEventListener("click", async () => {
-      const current = order.status || "new";
-      const next = getNextStatus(current);
-  
-      await updateOrderStatus(order.id, next);
-  
-      el.classList.add("removing");
-  
-      setTimeout(() => {
-        el.remove();
-  
-        if (next !== "done") {
-          order.status = next;
-          const newEl = renderOrder(order, false);
-          columns[next].appendChild(newEl);
-          knownOrders.set(order.id, { el: newEl, status: next });
-        } else {
-          knownOrders.delete(order.id);
-        }
-      }, 200);
-    });
-  
-    return el;
-  }
-
-  /* ================================
-     NOTIFY
-  ================================= */
-  function notify(order) {
-
-    const n = document.createElement("div");
-    n.innerText = "Новый заказ — стол " + order.table;
-
-    Object.assign(n.style, {
-      position: "fixed",
-      top: "20px",
-      right: "20px",
-      background: "#22c55e",
-      color: "#000",
-      padding: "10px 14px",
-      borderRadius: "10px",
-      zIndex: 9999,
-      fontSize: "14px",
-      boxShadow: "0 10px 30px rgba(0,0,0,0.4)"
-    });
-
-    document.body.appendChild(n);
-    setTimeout(() => n.remove(), 2500);
-
-    try {
-      audio.currentTime = 0;
-      audio.play();
-    } catch {}
-  }
-
-  /* ================================
+  /* ========================================
      API
-  ================================= */
-  async function updateOrderStatus(id, status) {
-    try {
+  ======================================== */
+  const API = {
+    async getOrders() {
+      const res = await fetch(KITCHEN.ajax_url + "?action=get_orders_full");
+      const data = await res.json();
+
+      if (!data.success) throw new Error("Fetch failed");
+
+      return data.data || [];
+    },
+
+    async updateStatus(id, status) {
       await fetch(KITCHEN.ajax_url, {
         method: "POST",
         body: new URLSearchParams({
@@ -200,63 +39,218 @@ function initKitchen() {
           status
         })
       });
-    } catch (e) {
-      console.error("Status update failed", e);
     }
+  };
+
+  /* ========================================
+     STORE
+  ======================================== */
+  const Store = {
+    orders: new Map(),
+
+    has(id) {
+      return this.orders.has(id);
+    },
+
+    add(order) {
+      this.orders.set(order.id, order);
+    },
+
+    update(order) {
+      this.orders.set(order.id, order);
+    }
+  };
+
+  /* ========================================
+     UI
+  ======================================== */
+  const UI = {
+    columns: {},
+
+    init() {
+      this.columns = {
+        new: document.getElementById("col-new"),
+        cooking: document.getElementById("col-cooking"),
+        done: document.getElementById("col-done"),
+      };
+
+      if (!this.columns.new) {
+        throw new Error("Kitchen DOM not ready");
+      }
+    },
+
+    render(order, isNew = false) {
+      const el = document.createElement("div");
+      el.className = "order-card uk-card uk-card-default uk-card-small uk-border-rounded uk-padding-small";
+      el.dataset.id = order.id;
+
+      if (isNew) {
+        el.classList.add("new-order");
+        setTimeout(() => el.classList.remove("new-order"), 3000);
+      }
+
+      const items = (order.cart || []).map(i => `
+        <div class="order-item uk-grid-small uk-flex-middle" uk-grid>
+          <div class="uk-width-auto">
+            <img src="${i.img}" class="order-img" loading="lazy">
+          </div>
+          <div class="uk-width-expand">
+            <div class="uk-text-small uk-text-truncate">${i.title}</div>
+          </div>
+          <div class="uk-width-auto">
+            <span class="uk-badge">×${i.qty}</span>
+          </div>
+        </div>
+      `).join("");
+
+      el.innerHTML = `
+        <div class="uk-flex uk-flex-between uk-margin-small-bottom">
+          <div class="uk-text-bold">#${order.table}</div>
+          <div>
+            <div class="uk-text-meta">${new Date(order.time).toLocaleTimeString()}</div>
+            <div class="order-timer" data-time="${order.time}">0:00</div>
+          </div>
+        </div>
+        ${items}
+      `;
+
+      el.addEventListener("click", () => Events.onClick(order, el));
+
+      return el;
+    },
+
+    mount(order, el) {
+      this.columns[order.status].appendChild(el);
+    },
+
+    remove(el) {
+      el.classList.add("removing");
+      setTimeout(() => el.remove(), 200);
+    }
+  };
+
+  /* ========================================
+     EVENTS
+  ======================================== */
+  const Events = {
+    next(status) {
+      if (status === "new") return "cooking";
+      if (status === "cooking") return "done";
+      return "done";
+    },
+  
+    async onClick(order, el) {
+      const next = this.next(order.status);
+  
+      // 1. Анимация удаления старого
+      UI.remove(el);
+  
+      // 2. После анимации — вставляем в новую колонку
+      setTimeout(() => {
+        order.status = next;
+  
+        const newEl = UI.render(order);
+        UI.mount(order, newEl);
+  
+        // 3. Если DONE → автоудаление через 60 сек
+        if (next === "done") {
+          setTimeout(() => {
+            newEl.classList.add("removing");
+            setTimeout(() => newEl.remove(), 200);
+          }, 60000); // 60 секунд
+        }
+  
+      }, 200);
+  
+      // 4. Синхронизация с сервером
+      try {
+        await API.updateStatus(order.id, next);
+        Store.update(order);
+      } catch (e) {
+        console.error("Status update failed", e);
+      }
+    }
+  };
+
+  /* ========================================
+     SYNC
+  ======================================== */
+  const Sync = {
+    first: true,
+
+    process(orders) {
+      if (this.first) {
+        orders.forEach(o => {
+          const el = UI.render(o);
+          UI.mount(o, el);
+          Store.add(o);
+        });
+        this.first = false;
+        return;
+      }
+
+      orders.forEach(o => {
+        if (!Store.has(o.id)) {
+          const el = UI.render(o, true);
+          UI.mount(o, el);
+          Store.add(o);
+        }
+      });
+    }
+  };
+
+  /* ========================================
+     SSE
+  ======================================== */
+  function initSSE() {
+    const source = new EventSource("/wp-content/themes/yootheme-mint/sse-orders.php");
+
+    source.addEventListener("orders", e => {
+      const data = JSON.parse(e.data);
+      Sync.process(data);
+    });
+
+    source.onerror = () => {
+      console.warn("SSE fallback");
+      source.close();
+      setInterval(fetchLoop, CONFIG.POLL_INTERVAL);
+    };
   }
 
-  /* ================================
+  /* ========================================
      FETCH
-  ================================= */
-  async function fetchOrders() {
+  ======================================== */
+  let isFetching = false;
+
+  async function fetchLoop() {
     if (isFetching) return;
     isFetching = true;
 
     try {
-      const res = await fetch(KITCHEN.ajax_url + "?action=get_orders_full");
-      const data = await res.json();
-
-      if (!data.success) return;
-
-      const orders = data.data || [];
-
-      orders.forEach(order => {
-
-        const status = order.status || "new";
-
-        // FIRST LOAD
-        if (isFirstLoad) {
-          const el = renderOrder(order, false);
-          columns[status].appendChild(el);
-
-          knownOrders.set(order.id, { el, status });
-          return;
-        }
-
-        // NEW ORDER
-        if (!knownOrders.has(order.id)) {
-          const el = renderOrder(order, true);
-          columns[status].appendChild(el);
-
-          knownOrders.set(order.id, { el, status });
-
-          if (status === "new") notify(order);
-        }
-
-      });
-
-      isFirstLoad = false;
-
+      const orders = await API.getOrders();
+      Sync.process(orders);
     } catch (e) {
-      console.error("Fetch error", e);
+      console.error(e);
     } finally {
       isFetching = false;
     }
   }
 
-  /* ================================
+  /* ========================================
+     INIT
+  ======================================== */
+  function init() {
+    UI.init();
+
+    fetchLoop();
+    initSSE();
+
+    setInterval(updateTimers, 1000);
+  }
+
+  /* ========================================
      TIMER
-  ================================= */
+  ======================================== */
   function updateTimers() {
     const now = Date.now();
 
@@ -264,23 +258,21 @@ function initKitchen() {
       const created = new Date(el.dataset.time).getTime();
       const diff = Math.floor((now - created) / 1000);
 
-      el.innerText = formatTimer(diff);
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+
+      el.innerText = `${m}:${s.toString().padStart(2, "0")}`;
 
       el.classList.remove("warning", "danger");
 
-      if (diff >= 300) el.classList.add("danger");
-      else if (diff >= 120) el.classList.add("warning");
+      if (diff >= CONFIG.DANGER_TIME) el.classList.add("danger");
+      else if (diff >= CONFIG.WARNING_TIME) el.classList.add("warning");
     });
   }
 
-  /* ================================
-     START
-  ================================= */
-  async function start() {
-    await fetchOrders();
-    setInterval(fetchOrders, POLL_INTERVAL);
-    setInterval(updateTimers, 1000);
-  }
+  /* ========================================
+     SAFE BOOT
+  ======================================== */
+  document.addEventListener("DOMContentLoaded", init);
 
-  start();
-}
+})();

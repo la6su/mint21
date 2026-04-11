@@ -1,237 +1,102 @@
-// ===== CONFIG =====
+/* ========================================
+   CONFIG
+======================================== */
 const CART_KEY = "cart";
 const TABLE_KEY = "table";
 
-// ===== STORAGE =====
-function getCart() {
-  return JSON.parse(localStorage.getItem(CART_KEY)) || [];
-}
+/* ========================================
+   STORAGE
+======================================== */
+const Storage = {
+  getCart() {
+    try {
+      return JSON.parse(localStorage.getItem(CART_KEY)) || [];
+    } catch {
+      return [];
+    }
+  },
 
-function saveCart(cart) {
-  localStorage.setItem(CART_KEY, JSON.stringify(cart));
-}
-// ===== INIT =====
-document.addEventListener("DOMContentLoaded", () => {
-  setTimeout(() => {
-    initTable();
-    initAddToCartButtons();
-    renderCart();
-  }, 300);
-});
+  saveCart(cart) {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+  },
 
-// ===== TABLE FROM QR =====
-function initTable() {
-  const params = new URLSearchParams(window.location.search);
-  const table = params.get("table");
+  clearCart() {
+    localStorage.removeItem(CART_KEY);
+  },
 
-  if (table) {
+  getTable() {
+    return localStorage.getItem(TABLE_KEY) || "unknown";
+  },
+
+  setTable(table) {
     localStorage.setItem(TABLE_KEY, table);
-    console.log("Table detected:", table);
   }
-}
+};
 
-// ===== ADD TO CART =====
-function initAddToCartButtons() {
+/* ========================================
+   STATE (single source of truth)
+======================================== */
+const CartStore = {
+  cart: [],
 
-  
-  document.querySelectorAll(".el-item").forEach(card => {
-    const btn = card.querySelector(".uk-button");
+  init() {
+    this.cart = Storage.getCart();
+  },
 
-    if (!btn) return;
+  commit() {
+    Storage.saveCart(this.cart);
+    UI.render();
+  },
 
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
+  add(item) {
+    if (!item.id || isNaN(item.id)) return;
 
-      const title = card.querySelector(".el-title")?.innerText.trim();
-      const priceText = card.querySelector(".el-meta")?.innerText || "0";
-      const price = parseFloat(priceText.replace(/[^\d.]/g, ""));
+    const existing = this.cart.find(i => i.id === item.id);
 
-      const root = btn.closest("[data-id]");
-      const id = Number(root?.dataset.id);
+    if (existing) {
+      existing.qty += 1;
+    } else {
+      this.cart.push(item);
+    }
 
-      if (!id || isNaN(id)) {
-        console.error("INVALID ID:", card.dataset.id, card);
-        return;
-      }
+    this.commit();
+  },
 
-      const picture = card.querySelector("picture source");
+  decrease(id) {
+    const item = this.cart.find(i => i.id === id);
+    if (!item) return;
 
-      let img = "";
-      
-      if (picture) {
-        const srcset = picture.getAttribute("srcset");
-      
-        if (srcset) {
-          // берём первую (обычно smallest)
-          img = srcset.split(",")[0].split(" ")[0];
-        }
-      }
-      
-      // fallback
-      if (!img) {
-        const imgEl = card.querySelector("img");
-        if (imgEl) {
-          img = imgEl.currentSrc || imgEl.src || "";
-        }
-      }
-      
-      setTimeout(() => {
-        addToCart({
-          id,
-          title,
-          price,
-          img,
-          qty: 1
-        });
-      }, 50);
-    });
-  });
-}
+    item.qty -= 1;
 
-function addToCart(item) {
-    if (!item.id || isNaN(item.id)) {
-    console.error("INVALID ITEM:", item);
-    return;
+    if (item.qty <= 0) {
+      this.cart = this.cart.filter(i => i.id !== id);
+    }
+
+    this.commit();
+  },
+
+  increase(id) {
+    const item = this.cart.find(i => i.id === id);
+    if (!item) return;
+
+    item.qty += 1;
+    this.commit();
+  },
+
+  total() {
+    return this.cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+  },
+
+  count() {
+    return this.cart.reduce((sum, i) => sum + i.qty, 0);
   }
-  const cart = getCart();
+};
 
-  const existing = cart.find(i => i.id === item.id);
-
-  if (existing) {
-    existing.qty += 1;
-  } else {
-    cart.push(item);
-  }
-console.log("ADD TO CART ID:", item.id);
-  saveCart(cart);
-  renderCart();
-}
-
-// ===== REMOVE =====
-function decreaseItem(id) {
-  let cart = getCart();
-
-  const item = cart.find(i => i.id === id);
-  if (!item) return;
-
-  item.qty -= 1;
-
-  if (item.qty <= 0) {
-    cart = cart.filter(i => i.id !== id);
-  }
-
-  saveCart(cart);
-  renderCart();
-}
-
-// ===== SAVE =====
-function saveCart(cart) {
-  localStorage.setItem(CART_KEY, JSON.stringify(cart));
-}
-
-// ===== TOTAL =====
-function getTotal() {
-  const cart = getCart();
-
-  return cart.reduce((sum, item) => {
-    return sum + item.price * item.qty;
-  }, 0);
-}
-
-// ===== RENDER =====
-function renderCart() {
-  const cart = getCart();
-
-  const container = document.querySelector("#cart-items");
-  const totalEl = document.querySelector("#cart-total");
-  const countEl = document.querySelector("#cart-count");
-
-  if (!container) return;
-
-  container.innerHTML = "";
-
-  if (cart.length === 0) {
-    container.innerHTML = "<div>Корзина пуста</div>";
-    
-    if (totalEl) totalEl.innerText = "0 ₽";
-    if (countEl) countEl.innerText = "0";
-
-    return;
-  }
-
-  cart.forEach(item => {
-    const el = document.createElement("div");
-    el.className = "cart-item";
-
-    el.innerHTML = `
-      <div class="cart-item-left">
-        <img src="${item.img}" class="cart-thumb" />
-      </div>
-
-      <div class="cart-item-center">
-        <div class="cart-item-title">${item.title}</div>
-
-        <div class="cart-item-bottom">
-          <div class="cart-item-controls">
-            <button class="cart-minus uk-button uk-button-small uk-button-primary" data-id="${item.id}">-</button>
-            <span>${item.qty}</span>
-            <button class="cart-plus uk-button uk-button-small uk-button-primary" data-id="${item.id}">+</button>
-          </div>
-
-          <div class="cart-item-price">${item.price * item.qty} ₽</div>
-        </div>
-      </div>
-    `;
-
-    container.appendChild(el);
-  });
-
-  if (totalEl) totalEl.innerText = getTotal() + " ₽";
-
-  if (countEl) {
-    const count = cart.reduce((sum, i) => sum + i.qty, 0);
-    countEl.innerText = count;
-  }
-
-  bindCartControls();
-}
-
-// ===== CONTROLS =====
-function bindCartControls() {
-  document.querySelectorAll(".cart-plus").forEach(btn => {
-    btn.onclick = () => {
-      const id = Number(btn.dataset.id);
-
-      const cart = getCart();
-      const item = cart.find(i => i.id === id);
-
-      if (item) {
-        item.qty += 1;
-        saveCart(cart);
-        renderCart();
-      }
-    };
-  });
-
-  document.querySelectorAll(".cart-minus").forEach(btn => {
-    btn.onclick = () => {
-      decreaseItem(Number(btn.dataset.id));
-    };
-  });
-}
-
-// ===== SUBMIT ORDER =====
-async function submitOrder() {
-  const cart = getCart();
-
-  if (cart.length === 0) {
-    alert("Корзина пустая");
-    return;
-  }
-
-  const table = localStorage.getItem(TABLE_KEY) || "unknown";
-
-  try {
+/* ========================================
+   API LAYER
+======================================== */
+const API = {
+  async createOrder(cart, table) {
     const formData = new FormData();
     formData.append("action", "create_order");
     formData.append("cart", JSON.stringify(cart));
@@ -244,20 +109,226 @@ async function submitOrder() {
 
     const data = await res.json();
 
-    if (data.success) {
-      alert("Заказ принят!");
-
-      localStorage.removeItem(CART_KEY);
-      renderCart();
-    } else {
-      alert("Ошибка: " + (data.data?.message || "unknown"));
+    if (!data.success) {
+      throw new Error(data.data?.message || "API error");
     }
 
-  } catch (e) {
-    console.error(e);
-    alert("Ошибка соединения");
+    return data;
+  }
+};
+
+/* ========================================
+   UI LAYER
+======================================== */
+const UI = {
+  container: null,
+  totalEl: null,
+  countEl: null,
+
+  init() {
+    this.container = document.querySelector("#cart-items");
+    this.totalEl = document.querySelector("#cart-total");
+    this.countEl = document.querySelector("#cart-count");
+  },
+
+  render() {
+    if (!this.container) return;
+
+    const cart = CartStore.cart;
+
+    this.container.innerHTML = "";
+
+    if (cart.length === 0) {
+      this.container.innerHTML = "<div>Корзина пуста</div>";
+
+      if (this.totalEl) this.totalEl.innerText = "0 ₽";
+      if (this.countEl) this.countEl.innerText = "0";
+      return;
+    }
+
+    cart.forEach(item => {
+      const el = document.createElement("div");
+      el.className = "cart-item";
+
+      el.innerHTML = `
+        <div class="cart-item-left">
+          <img src="${item.img}" class="cart-thumb" loading="lazy"/>
+        </div>
+
+        <div class="cart-item-center">
+          <div class="cart-item-title">${item.title}</div>
+
+          <div class="cart-item-bottom">
+            <div class="cart-item-controls">
+              <button class="cart-minus uk-button uk-button-small uk-button-primary" data-id="${item.id}">-</button>
+              <span>${item.qty}</span>
+              <button class="cart-plus uk-button uk-button-small uk-button-primary" data-id="${item.id}">+</button>
+            </div>
+
+            <div class="cart-item-price">${item.price * item.qty} ₽</div>
+          </div>
+        </div>
+      `;
+
+      this.container.appendChild(el);
+    });
+
+    if (this.totalEl) {
+      this.totalEl.innerText = CartStore.total() + " ₽";
+    }
+
+    if (this.countEl) {
+      this.countEl.innerText = CartStore.count();
+    }
+
+    this.bindControls();
+  },
+
+  bindControls() {
+    document.querySelectorAll(".cart-plus").forEach(btn => {
+      btn.onclick = () => {
+        const id = Number(btn.dataset.id);
+        CartStore.increase(id);
+      };
+    });
+
+    document.querySelectorAll(".cart-minus").forEach(btn => {
+      btn.onclick = () => {
+        const id = Number(btn.dataset.id);
+        CartStore.decrease(id);
+      };
+    });
+  }
+};
+
+/* ========================================
+   DOM EXTRACTION (decoupled)
+======================================== */
+const ProductParser = {
+  parse(card, btn) {
+    const root = btn.closest("[data-id]");
+    const id = Number(root?.dataset.id);
+
+    if (!id || isNaN(id)) {
+      console.error("INVALID ID", card);
+      return null;
+    }
+
+    const title = card.querySelector(".el-title")?.innerText.trim() || "";
+    const priceText = card.querySelector(".el-meta")?.innerText || "0";
+    const price = parseFloat(priceText.replace(/[^\d.]/g, "")) || 0;
+
+    let img = "";
+
+    const picture = card.querySelector("picture source");
+
+    if (picture) {
+      const srcset = picture.getAttribute("srcset");
+      if (srcset) {
+        img = srcset.split(",")[0].split(" ")[0];
+      }
+    }
+
+    if (!img) {
+      const imgEl = card.querySelector("img");
+      if (imgEl) {
+        img = imgEl.currentSrc || imgEl.src || "";
+      }
+    }
+
+    return {
+      id,
+      title,
+      price,
+      img,
+      qty: 1
+    };
+  }
+};
+
+/* ========================================
+   EVENTS
+======================================== */
+const Events = {
+  bindAddToCart() {
+    document.querySelectorAll(".el-item").forEach(card => {
+      const btn = card.querySelector(".uk-button");
+      if (!btn) return;
+
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+
+        const item = ProductParser.parse(card, btn);
+        if (!item) return;
+
+        CartStore.add(item);
+      });
+    });
+  }
+};
+
+/* ========================================
+   TABLE DETECTION
+======================================== */
+function initTable() {
+  const params = new URLSearchParams(window.location.search);
+  const table = params.get("table");
+
+  if (table) {
+    Storage.setTable(table);
+    console.log("Table detected:", table);
   }
 }
 
-// ===== EXPOSE =====
+/* ========================================
+   ORDER SUBMIT
+======================================== */
+let submitLock = false;
+
+async function submitOrder() {
+  if (submitLock) return;
+
+  const cart = CartStore.cart;
+
+  if (cart.length === 0) {
+    alert("Корзина пустая");
+    return;
+  }
+
+  submitLock = true;
+
+  try {
+    const table = Storage.getTable();
+
+    await API.createOrder(cart, table);
+
+    alert("Заказ принят!");
+
+    Storage.clearCart();
+    CartStore.init();
+    UI.render();
+
+  } catch (e) {
+    console.error(e);
+    alert("Ошибка: " + e.message);
+  } finally {
+    submitLock = false;
+  }
+}
+
 window.submitOrder = submitOrder;
+
+/* ========================================
+   INIT
+======================================== */
+document.addEventListener("DOMContentLoaded", () => {
+  setTimeout(() => {
+    initTable();
+
+    CartStore.init();
+    UI.init();
+    UI.render();
+
+    Events.bindAddToCart();
+  }, 200);
+});
