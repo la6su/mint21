@@ -1,0 +1,73 @@
+
+#cart-wrapper button {
+  position: relative;
+}
+
+#cart-count {
+  background: #bd9445;
+  color: #000;
+  font-size: 18px;
+  padding: 1px 6px;
+  border-radius: 20px;
+
+}
+
+#cart-items {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.cart-item {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+/* Картинка */
+.cart-thumb {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+/* Центр */
+.cart-item-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Название */
+.cart-item-title {
+  font-size: 14px;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Нижняя строка */
+.cart-item-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+}
+
+/* Контролы */
+.cart-item-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+
+.cart-plus.uk-button-small, .cart-minus.uk-button-small
+
+ {
+    padding: 14px!important;
+    line-height: 0.5!important;
+}
