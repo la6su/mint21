@@ -102,7 +102,7 @@ POST admin-ajax.php
 
 ## 📁 Structure
 
-/wp-content/themes/yootheme-mint/
+/wp-content/themes/your-child-theme/
 
 inc/
 orders/

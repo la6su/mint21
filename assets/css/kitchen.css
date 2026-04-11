@@ -1,69 +1,8 @@
-/* убираем лишний UI WP */
-#wpadminbar,
-#adminmenu,
-#adminmenuback,
-#adminmenuwrap {
-  display: none !important;
-}
-
-/* растягиваем */
-#wpcontent {
-  margin-left: 0 !important;
-}
-#wpcontent, #wpbody {
-  height: 100%;
-}
-
-#wpbody-content {
-  min-height: 100vh;
-}
-
-
-#kitchen-app {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); 
-  gap: 10px;
-  padding: 10px;
-}
-
-.order-card {
-  background: #111;
-  color: #fff;
-  padding: 10px;
-  border-radius: 10px;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.3);
-  font-size: 14px;
-}
-
-.order-header {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  font-size: 16px;
-}
-
-.order-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 2px;
-}
-/* картинка */
 .order-img {
-  width: 28px;   
-  height: 28px;
+  width: 36px;
+  height: 36px;
   object-fit: cover;
-  border-radius: 4px;
-}
-
-.order-table {
-  font-size: 18px;
-  font-weight: bold;
-}
-
-.order-timer {
-  font-size: 14px;
-  font-weight: bold;
+  border-radius: 6px;
 }
 
 .order-timer.warning {
@@ -73,17 +12,18 @@
 .order-timer.danger {
   color: #ef4444;
 }
-.uk-badge {
-  font-size: 12px;
-  padding: 2px 6px;
-}
 
-/* новый заказ */
 .new-order {
-  animation: pulse 0.5s ease 3;
+  animation: pop 0.25s ease;
 }
 
-@keyframes pulse {
-  0% { transform: scale(1); background: #22c55e; }
-  100% { transform: scale(1); }
+@keyframes pop {
+  from { transform: scale(0.9); }
+  to { transform: scale(1); }
+}
+
+.order-card.removing {
+  opacity: 0;
+  transform: scale(0.95);
+  transition: 0.2s;
 }

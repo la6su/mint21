@@ -39,7 +39,7 @@
 
 ## Структура
 ```
-/wp-content/themes/your-child-theme/
+/wp-content/themes/yootheme-mint/
 
 ├── functions.php
 ├── inc/

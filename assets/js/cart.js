@@ -46,7 +46,13 @@ function initAddToCartButtons() {
       const priceText = card.querySelector(".el-meta")?.innerText || "0";
       const price = parseFloat(priceText.replace(/[^\d.]/g, ""));
 
-      const id = title; // временно используем title как id
+      const root = btn.closest("[data-id]");
+      const id = Number(root?.dataset.id);
+
+      if (!id || isNaN(id)) {
+        console.error("INVALID ID:", card.dataset.id, card);
+        return;
+      }
 
       const picture = card.querySelector("picture source");
 
@@ -83,6 +89,10 @@ function initAddToCartButtons() {
 }
 
 function addToCart(item) {
+    if (!item.id || isNaN(item.id)) {
+    console.error("INVALID ITEM:", item);
+    return;
+  }
   const cart = getCart();
 
   const existing = cart.find(i => i.id === item.id);
@@ -92,7 +102,7 @@ function addToCart(item) {
   } else {
     cart.push(item);
   }
-
+console.log("ADD TO CART ID:", item.id);
   saveCart(cart);
   renderCart();
 }
@@ -190,7 +200,7 @@ function renderCart() {
 function bindCartControls() {
   document.querySelectorAll(".cart-plus").forEach(btn => {
     btn.onclick = () => {
-      const id = btn.dataset.id;
+      const id = Number(btn.dataset.id);
 
       const cart = getCart();
       const item = cart.find(i => i.id === id);
@@ -205,7 +215,7 @@ function bindCartControls() {
 
   document.querySelectorAll(".cart-minus").forEach(btn => {
     btn.onclick = () => {
-      decreaseItem(btn.dataset.id);
+      decreaseItem(Number(btn.dataset.id));
     };
   });
 }
