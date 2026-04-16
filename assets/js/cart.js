@@ -1,40 +1,79 @@
 /* ========================================
    CONFIG
 ======================================== */
-const CART_KEY = "cart";
-const TABLE_KEY = "table";
+const CONFIG = {
+  CART_KEY: "cart",
+  TABLE_KEY: "table",
+  LAST_ORDER_KEY: "last_order",
+  LAST_ORDER_TTL: 1000 * 60 * 30 // 30 мин
+};
 
 /* ========================================
    STORAGE
 ======================================== */
 const Storage = {
-  getCart() {
+  get(key, fallback = null) {
     try {
-      return JSON.parse(localStorage.getItem(CART_KEY)) || [];
+      return JSON.parse(localStorage.getItem(key)) ?? fallback;
     } catch {
-      return [];
+      return fallback;
     }
   },
 
+  set(key, value) {
+    localStorage.setItem(key, JSON.stringify(value));
+  },
+
+  remove(key) {
+    localStorage.removeItem(key);
+  },
+
+  getCart() {
+    return this.get(CONFIG.CART_KEY, []);
+  },
+
   saveCart(cart) {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    this.set(CONFIG.CART_KEY, cart);
   },
 
   clearCart() {
-    localStorage.removeItem(CART_KEY);
+    this.remove(CONFIG.CART_KEY);
   },
 
   getTable() {
-    return localStorage.getItem(TABLE_KEY) || "unknown";
+    return localStorage.getItem(CONFIG.TABLE_KEY) || "unknown";
   },
 
   setTable(table) {
-    localStorage.setItem(TABLE_KEY, table);
+    localStorage.setItem(CONFIG.TABLE_KEY, table);
+  },
+
+  setLastOrder(data) {
+    this.set(CONFIG.LAST_ORDER_KEY, {
+      ...data,
+      ts: Date.now()
+    });
+  },
+
+  getLastOrder() {
+    const data = this.get(CONFIG.LAST_ORDER_KEY);
+    if (!data) return null;
+
+    if (Date.now() - data.ts > CONFIG.LAST_ORDER_TTL) {
+      this.remove(CONFIG.LAST_ORDER_KEY);
+      return null;
+    }
+
+    return data;
+  },
+
+  clearLastOrder() {
+    this.remove(CONFIG.LAST_ORDER_KEY);
   }
 };
 
 /* ========================================
-   STATE (single source of truth)
+   STORE
 ======================================== */
 const CartStore = {
   cart: [],
@@ -44,21 +83,33 @@ const CartStore = {
   },
 
   commit() {
-    Storage.saveCart(this.cart);
-    UI.render();
+  Storage.saveCart(this.cart);
+  UI.updateBadge();
+
+  // рендерим только если modal открыт
+    if (UI.root) {
+      UI.render();
+    }
   },
 
   add(item) {
-    if (!item.id || isNaN(item.id)) return;
+    if (!item?.id) return;
+  
+    const found = this.cart.find(i => i.id === item.id);
+  
+    if (found) found.qty++;
+    else this.cart.push(item);
+  
+    this.commit();
+  
+    notifyAdd(item.title); 
+  },
 
-    const existing = this.cart.find(i => i.id === item.id);
+  increase(id) {
+    const item = this.cart.find(i => i.id === id);
+    if (!item) return;
 
-    if (existing) {
-      existing.qty += 1;
-    } else {
-      this.cart.push(item);
-    }
-
+    item.qty++;
     this.commit();
   },
 
@@ -66,8 +117,7 @@ const CartStore = {
     const item = this.cart.find(i => i.id === id);
     if (!item) return;
 
-    item.qty -= 1;
-
+    item.qty--;
     if (item.qty <= 0) {
       this.cart = this.cart.filter(i => i.id !== id);
     }
@@ -75,36 +125,28 @@ const CartStore = {
     this.commit();
   },
 
-  increase(id) {
-    const item = this.cart.find(i => i.id === id);
-    if (!item) return;
-
-    item.qty += 1;
-    this.commit();
-  },
-
   total() {
-    return this.cart.reduce((sum, i) => sum + i.price * i.qty, 0);
+    return this.cart.reduce((s, i) => s + i.price * i.qty, 0);
   },
 
   count() {
-    return this.cart.reduce((sum, i) => sum + i.qty, 0);
+    return this.cart.reduce((s, i) => s + i.qty, 0);
   }
 };
 
 /* ========================================
-   API LAYER
+   API
 ======================================== */
 const API = {
   async createOrder(cart, table) {
-    const formData = new FormData();
-    formData.append("action", "create_order");
-    formData.append("cart", JSON.stringify(cart));
-    formData.append("table", table);
+    const fd = new FormData();
+    fd.append("action", "create_order");
+    fd.append("cart", JSON.stringify(cart));
+    fd.append("table", table);
 
     const res = await fetch("/wp-admin/admin-ajax.php", {
       method: "POST",
-      body: formData
+      body: fd
     });
 
     const data = await res.json();
@@ -118,131 +160,160 @@ const API = {
 };
 
 /* ========================================
-   UI LAYER
+   UI
 ======================================== */
 const UI = {
-  container: null,
-  totalEl: null,
-  countEl: null,
+  root: null,
 
   init() {
-    this.container = document.querySelector("#cart-items");
-    this.totalEl = document.querySelector("#cart-total");
-    this.countEl = document.querySelector("#cart-count");
+    this.root = document.getElementById("cart-root");
   },
 
   render() {
-    if (!this.container) return;
+    const lastOrder = Storage.getLastOrder();
 
+    if (lastOrder) {
+      this.renderReceipt(lastOrder);
+    } else {
+      this.renderCart();
+    }
+  },
+
+  /* -------- CART -------- */
+  renderCart() {
+    if (!this.root) return;
     const cart = CartStore.cart;
 
-    this.container.innerHTML = "";
-
-    if (cart.length === 0) {
-      this.container.innerHTML = "<div>Корзина пуста</div>";
-
-      if (this.totalEl) this.totalEl.innerText = "0 ₽";
-      if (this.countEl) this.countEl.innerText = "0";
+    if (!cart.length) {
+      this.root.innerHTML = `<div>Корзина пуста</div>`;
       return;
     }
 
-    cart.forEach(item => {
-      const el = document.createElement("div");
-      el.className = "cart-item";
+    const items = cart.map(item => `
+      <div class="cart-item uk-flex uk-flex-middle uk-flex-between uk-margin-small-bottom">
 
-      el.innerHTML = `
-        <div class="cart-item-left">
-          <img src="${item.img}" class="cart-thumb" loading="lazy"/>
-        </div>
-
-        <div class="cart-item-center">
-          <div class="cart-item-title">${item.title}</div>
-
-          <div class="cart-item-bottom">
-            <div class="cart-item-controls">
-              <button class="cart-minus uk-button uk-button-small uk-button-primary" data-id="${item.id}">-</button>
-              <span>${item.qty}</span>
-              <button class="cart-plus uk-button uk-button-small uk-button-primary" data-id="${item.id}">+</button>
-            </div>
-
-            <div class="cart-item-price">${item.price * item.qty} ₽</div>
+        <div class="uk-flex uk-flex-middle">
+          <img src="${item.img || '/wp-content/uploads/logo-icon.svg'}" class="cart-thumb" />
+          <div class="uk-margin-small-left">
+            <div>${item.title}</div>
+            <div class="uk-text-meta">${item.price} ₽</div>
           </div>
         </div>
-      `;
 
-      this.container.appendChild(el);
-    });
+        <div class="cart-controls">
+          <button class="minus" data-id="${item.id}">−</button>
+          <span>${item.qty}</span>
+          <button class="plus" data-id="${item.id}">+</button>
+        </div>
 
-    if (this.totalEl) {
-      this.totalEl.innerText = CartStore.total() + " ₽";
-    }
+      </div>
+    `).join("");
 
-    if (this.countEl) {
-      this.countEl.innerText = CartStore.count();
-    }
+    this.root.innerHTML = `
+      ${items}
 
-    this.bindControls();
+      <hr>
+
+      <div class="uk-flex uk-flex-between uk-text-bold">
+        <span>Итого:</span>
+        <span>${CartStore.total()} ₽</span>
+      </div>
+      <div><p class="uk-text-meta uk-width-large uk-margin-top">Нажмите «Заказать» или обратитесь к персоналу, чтобы сделать заказ.</p></div>
+      <button id="submit-btn"
+        class="uk-button uk-button-primary uk-button-large uk-margin-top">
+        Заказать
+      </button>
+    `;
+
+    this.bindCartControls();
   },
 
-  bindControls() {
-    document.querySelectorAll(".cart-plus").forEach(btn => {
-      btn.onclick = () => {
-        const id = Number(btn.dataset.id);
-        CartStore.increase(id);
-      };
+  /* -------- RECEIPT -------- */
+  renderReceipt(data) {
+    if (!this.root) return;
+    const items = data.items.map(i => `
+      <div class="uk-grid-small uk-flex-middle" uk-grid>
+        <div class="uk-width-expand" uk-leader>
+          ${i.title} × ${i.qty}
+        </div>
+        <div>${i.price * i.qty} ₽</div>
+      </div>
+    `).join("");
+
+    const total = data.items.reduce((s, i) => s + i.price * i.qty, 0);
+
+    this.root.innerHTML = `
+      <div class="last-order-box">
+
+        ${items}
+
+        <hr>
+
+        <div class="uk-flex uk-flex-between uk-text-bold">
+          <span>Итого:</span>
+          <span>${total} ₽</span>
+        </div>
+
+        <button id="new-order-btn"
+          class="uk-button uk-button-primary uk-button-large uk-margin-large-top">
+          Новый заказ
+        </button>
+
+      </div>
+    `;
+
+    document.getElementById("new-order-btn").onclick = () => {
+      Storage.clearLastOrder();
+      location.reload();
+    };
+  },
+
+  /* -------- EVENTS -------- */
+  bindCartControls() {
+    this.root.querySelectorAll(".plus").forEach(btn => {
+      btn.onclick = () => CartStore.increase(Number(btn.dataset.id));
     });
 
-    document.querySelectorAll(".cart-minus").forEach(btn => {
-      btn.onclick = () => {
-        const id = Number(btn.dataset.id);
-        CartStore.decrease(id);
-      };
+    this.root.querySelectorAll(".minus").forEach(btn => {
+      btn.onclick = () => CartStore.decrease(Number(btn.dataset.id));
     });
+
+    const submit = document.getElementById("submit-btn");
+    if (submit) submit.onclick = submitOrder;
+  },
+
+  updateBadge() {
+    const el = document.getElementById("cart-count");
+    if (!el) return;
+
+    const count = CartStore.count();
+
+    el.innerText = count;
+    el.style.display = count > 0 ? "inline-flex" : "none";
   }
 };
 
 /* ========================================
-   DOM EXTRACTION (decoupled)
+   PRODUCT PARSER
 ======================================== */
 const ProductParser = {
   parse(card, btn) {
     const root = btn.closest("[data-id]");
     const id = Number(root?.dataset.id);
-
-    if (!id || isNaN(id)) {
-      console.error("INVALID ID", card);
-      return null;
-    }
+    if (!id) return null;
 
     const title = card.querySelector(".el-title")?.innerText.trim() || "";
-    const priceText = card.querySelector(".el-meta")?.innerText || "0";
-    const price = parseFloat(priceText.replace(/[^\d.]/g, "")) || 0;
+    const price = parseFloat(
+      (card.querySelector(".el-meta")?.innerText || "0").replace(/[^\d.]/g, "")
+    ) || 0;
 
-    let img = "";
+    const img =
+      card.querySelector("picture source")?.srcset?.split(",")[0]?.split(" ")[0] ||
+      card.querySelector("img")?.currentSrc ||
+      card.querySelector("img")?.src ||
+      "";
 
-    const picture = card.querySelector("picture source");
-
-    if (picture) {
-      const srcset = picture.getAttribute("srcset");
-      if (srcset) {
-        img = srcset.split(",")[0].split(" ")[0];
-      }
-    }
-
-    if (!img) {
-      const imgEl = card.querySelector("img");
-      if (imgEl) {
-        img = imgEl.currentSrc || imgEl.src || "";
-      }
-    }
-
-    return {
-      id,
-      title,
-      price,
-      img,
-      qty: 1
-    };
+    return { id, title, price, img, qty: 1 };
   }
 };
 
@@ -250,47 +321,45 @@ const ProductParser = {
    EVENTS
 ======================================== */
 const Events = {
-  bindAddToCart() {
+  bindMenu() {
     document.querySelectorAll(".el-item").forEach(card => {
       const btn = card.querySelector(".uk-button");
       if (!btn) return;
 
-      btn.addEventListener("click", (e) => {
+      btn.onclick = (e) => {
         e.preventDefault();
-
         const item = ProductParser.parse(card, btn);
-        if (!item) return;
-
-        CartStore.add(item);
-      });
+        if (item) CartStore.add(item);
+      };
     });
   }
 };
+const modal = document.getElementById("cart-modal");
 
+if (modal) {
+  modal.addEventListener("shown", () => {
+    UI.init();   // ← важно, повторно находим root
+    UI.render(); // ← теперь DOM точно есть
+  });
+}
 /* ========================================
-   TABLE DETECTION
+   TABLE
 ======================================== */
 function initTable() {
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(location.search);
   const table = params.get("table");
-
-  if (table) {
-    Storage.setTable(table);
-    console.log("Table detected:", table);
-  }
+  if (table) Storage.setTable(table);
 }
 
 /* ========================================
-   ORDER SUBMIT
+   ORDER
 ======================================== */
 let submitLock = false;
 
 async function submitOrder() {
   if (submitLock) return;
 
-  const cart = CartStore.cart;
-
-  if (cart.length === 0) {
+  if (!CartStore.cart.length) {
     alert("Корзина пустая");
     return;
   }
@@ -300,35 +369,49 @@ async function submitOrder() {
   try {
     const table = Storage.getTable();
 
-    await API.createOrder(cart, table);
+    await API.createOrder(CartStore.cart, table);
 
-    alert("Заказ принят!");
+    Storage.setLastOrder({
+      items: CartStore.cart,
+      table
+    });
 
     Storage.clearCart();
     CartStore.init();
+
     UI.render();
+    UI.updateBadge();
 
   } catch (e) {
-    console.error(e);
-    alert("Ошибка: " + e.message);
+    alert(e.message);
   } finally {
     submitLock = false;
   }
 }
 
 window.submitOrder = submitOrder;
-
+/* ========================================
+   HELPERS
+======================================== */
+function notifyAdd(title) {
+  UIkit.notification({
+    message: `<span uk-icon="icon: check"></span>
+      <span style="margin-left:6px">Добавлено: ${title}</span>`,
+    status: 'primary',
+    pos: 'top-center',
+    timeout: 1500
+  });
+}; 
 /* ========================================
    INIT
 ======================================== */
 document.addEventListener("DOMContentLoaded", () => {
-  setTimeout(() => {
-    initTable();
+  initTable();
 
-    CartStore.init();
-    UI.init();
-    UI.render();
+  CartStore.init();
+  UI.init();
 
-    Events.bindAddToCart();
-  }, 200);
+  UI.updateBadge();
+
+  Events.bindMenu();
 });

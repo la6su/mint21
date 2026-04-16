@@ -14,7 +14,8 @@
   const CONFIG = {
     POLL_INTERVAL: 3000,
     WARNING_TIME: 120,
-    DANGER_TIME: 300
+    DANGER_TIME: 300,
+    SOUND_URL: "/wp-content/uploads/beep_short.ogg"
   };
 
   /* ========================================
@@ -105,7 +106,7 @@
 
       el.innerHTML = `
         <div class="uk-flex uk-flex-between uk-margin-small-bottom">
-          <div class="uk-text-bold">#${order.table}</div>
+          <div class="uk-text-bold">Стол #${order.table}</div>
           <div>
             <div class="uk-text-meta">${new Date(order.time).toLocaleTimeString()}</div>
             <div class="order-timer" data-time="${order.time}">0:00</div>
@@ -142,32 +143,32 @@
     async onClick(order, el) {
       const next = this.next(order.status);
   
-      // 1. Анимация удаления старого
       UI.remove(el);
   
-      // 2. После анимации — вставляем в новую колонку
       setTimeout(() => {
         order.status = next;
   
         const newEl = UI.render(order);
         UI.mount(order, newEl);
   
-        // 3. Если DONE → автоудаление через 60 сек
+        // ✅ DONE поведение
         if (next === "done") {
+          newEl.classList.add("order-done");
+  
+          // автоочистка
           setTimeout(() => {
             newEl.classList.add("removing");
             setTimeout(() => newEl.remove(), 200);
-          }, 60000); // 60 секунд
+          }, 60000);
         }
   
       }, 200);
   
-      // 4. Синхронизация с сервером
       try {
         await API.updateStatus(order.id, next);
         Store.update(order);
       } catch (e) {
-        console.error("Status update failed", e);
+        console.error(e);
       }
     }
   };
@@ -175,27 +176,56 @@
   /* ========================================
      SYNC
   ======================================== */
+  const DONE_TTL = 60; // секунд
+  
   const Sync = {
     first: true,
-
+  
     process(orders) {
+      const now = Date.now();
+  
       if (this.first) {
         orders.forEach(o => {
+  
+          // Фильтр старых done
+          if (this.isExpiredDone(o, now)) return;
+  
           const el = UI.render(o);
           UI.mount(o, el);
           Store.add(o);
         });
+  
         this.first = false;
         return;
       }
-
+  
       orders.forEach(o => {
+  
+        // Фильтр старых done
+        if (this.isExpiredDone(o, now)) return;
+  
         if (!Store.has(o.id)) {
+        
           const el = UI.render(o, true);
           UI.mount(o, el);
           Store.add(o);
+        
+          // 🔔 уведомление
+          Notify.newOrder(o);
+        
+          // 🔊 звук
+          Sound.play();
         }
       });
+    },
+  
+    isExpiredDone(order, now) {
+      if (order.status !== "done") return false;
+  
+      const created = new Date(order.time).getTime();
+      const diff = (now - created) / 1000;
+  
+      return diff > DONE_TTL;
     }
   };
 
@@ -241,10 +271,12 @@
   ======================================== */
   function init() {
     UI.init();
-
+  
+    Sound.init(); 
+  
     fetchLoop();
     initSSE();
-
+  
     setInterval(updateTimers, 1000);
   }
 
@@ -269,10 +301,65 @@
       else if (diff >= CONFIG.WARNING_TIME) el.classList.add("warning");
     });
   }
-
+  /* ========================================
+     SAFE BOOT
+  ======================================== */
+  const Sound = {
+    audio: null,
+    unlocked: false,
+  
+    init() {
+      this.audio = new Audio(CONFIG.SOUND_URL);
+      this.audio.volume = 0.7;
+    },
+  
+    unlock() {
+      if (!this.audio || this.unlocked) return;
+  
+      this.audio.play()
+        .then(() => {
+          this.audio.pause();
+          this.audio.currentTime = 0;
+          this.unlocked = true;
+          console.log("🔊 sound unlocked");
+        })
+        .catch(() => {
+          console.warn("🔇 unlock failed");
+        });
+    },
+  
+    play() {
+      if (!this.audio || !this.unlocked) {
+        console.warn("🔇 sound blocked (not unlocked yet)");
+        return;
+      }
+  
+      this.audio.currentTime = 0;
+      this.audio.play().catch(() => {});
+    }
+  };
+  /* ========================================
+     Notify
+  ======================================== */
+  const Notify = {
+  newOrder(order) {
+    UIkit.notification({
+      message: `
+        <span uk-icon="icon: bell"></span>
+        <strong style="margin-left:6px">Новый заказ</strong>
+        <div style="font-size:12px; opacity:.7">Стол #${order.table}</div>
+      `,
+      status: 'primary',
+      pos: 'top-center',
+      timeout: 3000
+    });
+  }
+};
   /* ========================================
      SAFE BOOT
   ======================================== */
   document.addEventListener("DOMContentLoaded", init);
-
+  document.getElementById("enable-sound")?.addEventListener("click", () => {
+    Sound.unlock();
+  });
 })();

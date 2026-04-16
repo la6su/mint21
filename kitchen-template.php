@@ -28,7 +28,11 @@ if (!current_user_can('access_kitchen')) {
 <body class="kitchen-app">
 <div class="uk-section uk-section-default">
     <div id="kitchen-app" class="uk-container uk-container-x-large">
-    
+      <div class="uk-inline uk-margin">
+        <button id="enable-sound" class="uk-button uk-button-primary uk-position-medium uk-position-top-right uk-position-fixed" >
+          Звук
+        </button>
+      </div>
       <div uk-grid class="uk-grid-small uk-child-width-1-3@m uk-child-width-1-2@s uk-child-width-1-1">
     
         <div>
